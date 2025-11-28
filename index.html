@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 智能穿搭拆解與換裝 (Gemini 2.5)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f8fafc;
+        }
+        
+        /* 霓虹流動特效 */
+        .gradient-border {
+            position: relative;
+            border-radius: 0.75rem;
+            background: linear-gradient(60deg, #f79533, #f37055, #ef4e7b, #a166ab, #5073b8, #1098ad, #07b39b, #6fba82);
+            background-size: 300% 300%;
+            animation: animatedgradient 3s ease alternate infinite;
+            padding: 2px;
+        }
+        @keyframes animatedgradient {
+            0% {background-position: 0% 50%;}
+            50% {background-position: 100% 50%;}
+            100% {background-position: 0% 50%;}
+        }
+        
+        .loading-shimmer {
+            background: #f6f7f8;
+            background-image: linear-gradient(to right, #f6f7f8 0%, #edeef1 20%, #f6f7f8 40%, #f6f7f8 100%);
+            background-repeat: no-repeat;
+            background-size: 800px 100%; 
+            animation-duration: 1s;
+            animation-fill-mode: forwards; 
+            animation-iteration-count: infinite;
+            animation-name: placeholderShimmer;
+            animation-timing-function: linear;
+        }
+        @keyframes placeholderShimmer {
+            0% { background-position: -468px 0; }
+            100% { background-position: 468px 0; }
+        }
+
+        .image-upload-box {
+            transition: all 0.3s ease;
+        }
+        .image-upload-box:hover {
+            border-color: #8b5cf6;
+            background-color: #f5f3ff;
+        }
+        .image-preview {
+            object-fit: contain;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* 選擇標籤樣式 */
+        .item-checkbox:checked + label {
+            background-color: #4F46E5;
+            color: white;
+            border-color: #4F46E5;
+        }
+        .item-checkbox:checked + label i {
+            display: inline-block;
+        }
+
+        /* 錯誤提示條動畫 */
+        #errorToast {
+            transition: transform 0.3s ease-in-out, opacity 0.3s ease-in-out;
+        }
+        .toast-show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+        .toast-hide {
+            transform: translateY(-20px);
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* Modal 動畫 */
+        .modal {
+            transition: opacity 0.3s ease;
+            pointer-events: none;
+            opacity: 0;
+        }
+        .modal.open {
+            pointer-events: auto;
+            opacity: 1;
+        }
+        
+        /* 強效模式開關 */
+        .toggle-checkbox:checked {
+            right: 0;
+            border-color: #ef4444;
+        }
+        .toggle-checkbox:checked + .toggle-label {
+            background-color: #ef4444;
+        }
+    </style>
+</head>
+<body class="min-h-screen text-gray-800 flex flex-col relative">
+
+    <!-- 全域錯誤提示 (取代 alert) -->
+    <div id="errorToast" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-[100] toast-hide w-full max-w-md px-4">
+        <div class="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 rounded shadow-lg flex items-start justify-between">
+            <div class="flex items-center">
+                <i class="fa-solid fa-circle-exclamation text-xl mr-3"></i>
+                <div>
+                    <p class="font-bold">發生錯誤</p>
+                    <p class="text-sm" id="errorMsgText">未知錯誤</p>
+                </div>
+            </div>
+            <button onclick="hideError()" class="text-red-500 hover:text-red-700">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- API Key 設定 Modal -->
+    <div id="apiKeyModal" class="modal fixed inset-0 z-[110] flex items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-md mx-4 transform transition-all scale-100">
+            <h3 class="text-lg font-bold text-gray-900 mb-2 flex items-center">
+                <i class="fa-solid fa-key text-indigo-500 mr-2"></i> 設定 API 金鑰
+            </h3>
+            <p class="text-sm text-gray-500 mb-4">
+                <strong>無法自動取得授權</strong><br>
+                1. 您可能已下載檔案，或臨時額度已用盡。<br>
+                2. 請輸入您的 Google Gemini API Key 以繼續。<br>
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-indigo-600 hover:underline block mt-2">取得免費 Key</a>
+            </p>
+            <input type="password" id="apiKeyInput" placeholder="貼上您的 API Key (AIza...)" class="w-full border border-gray-300 rounded-lg px-4 py-2 mb-4 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            <div class="flex justify-end space-x-2">
+                <button onclick="closeApiKeyModal()" class="px-4 py-2 text-gray-500 hover:bg-gray-100 rounded-lg text-sm">取消</button>
+                <button onclick="saveApiKey()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-medium">儲存並重試</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 頂部標題 -->
+    <header class="bg-white shadow-sm sticky top-0 z-50">
+        <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-lg flex items-center justify-center text-white text-xl shadow-lg">
+                    <i class="fa-solid fa-layer-group"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold text-gray-900 tracking-wide">AI 穿搭拆解換裝</h1>
+                    <p class="text-xs text-gray-500">Style Deconstruction & Transfer (v13.0 Force Reconstruct)</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-3">
+                <button onclick="openApiKeyModal()" class="text-gray-400 hover:text-gray-600 p-2 rounded-full hover:bg-gray-100 transition" title="設定 API Key">
+                    <i class="fa-solid fa-gear text-lg"></i>
+                </button>
+                <div class="text-xs font-medium px-3 py-1 bg-indigo-50 text-indigo-600 rounded-full border border-indigo-100 hidden md:block">
+                    <i class="fa-solid fa-bolt mr-1"></i> Gemini 2.5 Pro
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主要內容 -->
+    <main class="flex-grow p-4 md:p-8">
+        <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">
+            
+            <!-- 左側：輸入區 (佔 4 等份) -->
+            <div class="lg:col-span-4 space-y-6">
+                
+                <!-- 提示卡片 -->
+                <div class="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800 shadow-sm">
+                    <div class="flex items-start gap-3">
+                        <i class="fa-solid fa-fire-burner mt-0.5 text-red-600"></i>
+                        <div>
+                            <p class="font-bold mb-1 text-red-900">強效重構模式 v13.0</p>
+                            <p class="opacity-90 text-xs leading-relaxed">
+                                如果生成的比基尼像是「套在衣服外」，請勾選下方的<strong>「強效重繪」</strong>。這會強制 AI 重新計算皮膚與身體結構，解決疊加問題。
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 1. 您的模特兒 -->
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
+                    <div class="flex justify-between items-center mb-3">
+                        <label class="font-bold text-gray-700 flex items-center">
+                            <span class="bg-gray-800 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">1</span>
+                            您的模特兒 (結構主體)
+                        </label>
+                        <button onclick="clearImage('model')" class="text-xs text-red-400 hover:text-red-600 hidden" id="clearModelBtn">清除</button>
+                    </div>
+                    
+                    <div id="modelZone" class="image-upload-box h-48 border-2 border-dashed border-gray-300 rounded-xl flex flex-col items-center justify-center cursor-pointer relative overflow-hidden group bg-gray-50" onclick="triggerUpload('modelInput')">
+                        <input type="file" id="modelInput" accept="image/*" class="hidden" onchange="handleFileSelect(event, 'model')">
+                        <div id="modelPlaceholder" class="text-center p-4">
+                            <i class="fa-regular fa-user text-4xl text-gray-300 mb-3 group-hover:text-indigo-400 transition-colors"></i>
+                            <p class="text-sm text-gray-400 font-medium">點擊或貼上人物照</p>
+                        </div>
+                        <img id="modelPreview" class="image-preview absolute inset-0 hidden" alt="Model Preview">
+                    </div>
+                </div>
+
+                <!-- 2. 參考穿搭照 -->
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 relative">
+                    <div class="flex justify-between items-center mb-3">
+                        <label class="font-bold text-gray-700 flex items-center">
+                            <span class="bg-gray-800 text-white w-6 h-6 rounded-full flex items-center justify-center text-xs mr-2">2</span>
+                            參考風格/穿搭照 (僅限衣物)
+                        </label>
+                        <button onclick="clearImage('cloth')" class="text-xs text-red-400 hover:text-red-600 hidden" id="clearClothBtn">清除</button>
+                    </div>
+
+                    <div id="clothZone" class="image-upload-box h-48 border-2 border-dashed border-gray-300 rounded-xl flex flex-col items-center justify-center cursor-pointer relative overflow-hidden group bg-gray-50" onclick="triggerUpload('clothInput')">
+                        <input type="file" id="clothInput" accept="image/*" class="hidden" onchange="handleFileSelect(event, 'cloth')">
+                        <div id="clothPlaceholder" class="text-center p-4">
+                            <i class="fa-solid fa-shirt text-4xl text-gray-300 mb-3 group-hover:text-purple-400 transition-colors"></i>
+                            <p class="text-sm text-gray-400 font-medium">上傳想模仿的穿搭照</p>
+                            <p class="text-xs text-gray-400 mt-1">(可以是包含人物的照片)</p>
+                        </div>
+                        <img id="clothPreview" class="image-preview absolute inset-0 hidden" alt="Cloth Preview">
+                    </div>
+
+                    <!-- 分析按鈕 & 結果區 -->
+                    <div id="analysisSection" class="mt-4 hidden">
+                         <button id="analyzeBtn" onclick="analyzeOutfit()" class="w-full py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-sm font-medium transition flex items-center justify-center border border-indigo-200">
+                            <i class="fa-solid fa-magnifying-glass mr-2"></i> 分析穿搭單品
+                        </button>
+                        
+                        <div id="analysisLoading" class="hidden py-3 text-center">
+                            <i class="fa-solid fa-circle-notch fa-spin text-indigo-500"></i>
+                            <span class="text-xs text-gray-500 ml-2">正在識別衣物 (已壓縮加速)...</span>
+                        </div>
+
+                        <!-- 單品選擇清單 -->
+                        <div id="detectedItemsArea" class="hidden mt-3">
+                            <p class="text-xs font-bold text-gray-600 mb-2">請勾選要轉移的單品：</p>
+                            <div id="itemsContainer" class="flex flex-wrap gap-2">
+                                <!-- JS 動態生成項目 -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 強效重繪開關 -->
+                <div class="flex items-center justify-between bg-gray-50 p-3 rounded-xl border border-gray-200">
+                    <div class="flex flex-col">
+                        <span class="text-sm font-bold text-gray-700 flex items-center">
+                            <i class="fa-solid fa-wand-sparkles text-red-500 mr-2"></i> 強效重繪 (Force Reconstruct)
+                        </span>
+                        <span class="text-xs text-gray-500">勾選以解決「衣服套衣服」問題</span>
+                    </div>
+                    <div class="relative inline-block w-12 mr-2 align-middle select-none transition duration-200 ease-in">
+                        <input type="checkbox" name="forceRender" id="forceRenderToggle" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer border-gray-300"/>
+                        <label for="forceRenderToggle" class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"></label>
+                    </div>
+                </div>
+
+                <!-- 3. 生成按鈕 -->
+                <button id="generateBtn" onclick="generateImage()" disabled 
+                    class="w-full py-4 rounded-xl font-bold text-white text-lg shadow-lg transition-all transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed bg-gradient-to-r from-gray-800 to-gray-900 hover:from-indigo-600 hover:to-purple-600">
+                    <i class="fa-solid fa-wand-magic-sparkles mr-2"></i> 穩定生成
+                </button>
+                
+                <!-- 手動重試按鈕 (隱藏直到失敗) -->
+                <button id="retryBtn" onclick="generateImage()" class="hidden w-full mt-3 py-3 rounded-xl font-bold text-gray-700 bg-gray-200 hover:bg-gray-300 transition flex items-center justify-center shadow-md">
+                    <i class="fa-solid fa-rotate-right mr-2"></i> 立即重試
+                </button>
+
+                <!-- 取消按鈕 -->
+                <button id="cancelBtn" onclick="cancelGeneration()" class="hidden w-full mt-3 py-2 rounded-xl font-medium text-gray-500 bg-gray-100 hover:bg-gray-200 transition flex items-center justify-center">
+                    <i class="fa-solid fa-ban mr-2"></i> 取消生成
+                </button>
+
+                <p id="statusMsg" class="text-center text-sm text-gray-500 min-h-[20px]"></p>
+
+            </div>
+
+            <!-- 右側：結果展示 (佔 8 等份) -->
+            <div class="lg:col-span-8 flex flex-col">
+                <div class="bg-white rounded-3xl shadow-xl border border-gray-200 overflow-hidden flex-grow flex flex-col min-h-[600px] relative">
+                    
+                    <!-- 工具列 -->
+                    <div class="p-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50 backdrop-blur">
+                        <h2 class="font-bold text-gray-700"><i class="fa-solid fa-image text-indigo-500 mr-2"></i>生成結果</h2>
+                        <button onclick="downloadResult()" id="downloadBtn" class="hidden text-sm bg-white border border-gray-300 px-3 py-1.5 rounded-lg hover:bg-gray-50 shadow-sm transition text-gray-700">
+                            <i class="fa-solid fa-download mr-1"></i> 下載圖片
+                        </button>
+                    </div>
+
+                    <!-- 顯示區域 -->
+                    <div class="flex-grow bg-gray-100 relative flex items-center justify-center p-4 md:p-8" id="resultContainer">
+                        
+                        <!-- 預設空狀態 -->
+                        <div id="emptyState" class="text-center">
+                            <div class="w-24 h-24 bg-gray-200 rounded-full flex items-center justify-center mx-auto mb-4">
+                                <i class="fa-solid fa-vest-patches text-4xl text-gray-400"></i>
+                            </div>
+                            <h3 class="text-lg font-bold text-gray-600 mb-2">等待指令</h3>
+                            <p class="text-gray-400 text-sm max-w-xs mx-auto">AI 可以幫您把雜誌模特兒的「外套」穿在您的照片上，試試看吧！</p>
+                        </div>
+
+                        <!-- Loading 動畫 -->
+                        <div id="loadingState" class="hidden absolute inset-0 bg-white/90 z-20 flex flex-col items-center justify-center">
+                            <div class="relative w-20 h-20 mb-6">
+                                <div class="absolute inset-0 border-4 border-gray-200 rounded-full"></div>
+                                <div class="absolute inset-0 border-4 border-indigo-500 rounded-full border-t-transparent animate-spin"></div>
+                                <i class="fa-solid fa-robot absolute inset-0 flex items-center justify-center text-gray-400 text-xl"></i>
+                            </div>
+                            <h3 class="text-xl font-bold text-gray-800 mb-2">AI 正在進行高精度生成...</h3>
+                            <p id="loadingText" class="text-gray-500 text-sm animate-pulse">正在鎖定臉部特徵並重建服裝細節</p>
+                            <div class="mt-8 w-64 h-2 bg-gray-100 rounded-full overflow-hidden">
+                                <div class="h-full bg-indigo-500 w-1/3 animate-[shimmer_2s_infinite]"></div>
+                            </div>
+                        </div>
+
+                        <!-- 結果圖片 -->
+                        <img id="resultImage" class="hidden max-w-full max-h-[700px] rounded-lg shadow-2xl object-contain z-10" alt="Generated Result">
+                        
+                        <!-- 比較按鈕 (浮動) -->
+                        <div id="compareBtn" class="hidden absolute bottom-6 right-6 z-30">
+                            <button onmousedown="showOriginal()" onmouseup="showResult()" onmouseleave="showResult()" ontouchstart="showOriginal()" ontouchend="showResult()" class="bg-black/70 text-white px-4 py-2 rounded-full text-sm backdrop-blur-md hover:bg-black/80 transition">
+                                按住看原圖
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- 設定與變數 ---
+        // V12.0: 保留空字串，讓系統自動注入，不再強制檢查
+        const apiKey = ""; 
+        
+        const state = {
+            modelBase64: null,
+            clothBase64: null,
+            modelMimeType: null, 
+            clothMimeType: null,
+            isGenerating: false,
+            isCancelled: false, 
+            originalImageSrc: null, 
+            resultImageSrc: null,
+            detectedItems: [] 
+        };
+
+        // V9.0+ 新增：請求時間戳記，用於節流
+        let lastRequestTime = 0;
+        const MIN_REQUEST_INTERVAL = 5000; 
+
+        // --- DOM 元素 ---
+        const els = {
+            modelInput: document.getElementById('modelInput'),
+            clothInput: document.getElementById('clothInput'),
+            modelPreview: document.getElementById('modelPreview'),
+            clothPreview: document.getElementById('clothPreview'),
+            modelPlaceholder: document.getElementById('modelPlaceholder'),
+            clothPlaceholder: document.getElementById('clothPlaceholder'),
+            clearModelBtn: document.getElementById('clearModelBtn'),
+            clearClothBtn: document.getElementById('clearClothBtn'),
+            generateBtn: document.getElementById('generateBtn'),
+            retryBtn: document.getElementById('retryBtn'),
+            cancelBtn: document.getElementById('cancelBtn'),
+            statusMsg: document.getElementById('statusMsg'),
+            emptyState: document.getElementById('emptyState'),
+            loadingState: document.getElementById('loadingState'),
+            resultImage: document.getElementById('resultImage'),
+            downloadBtn: document.getElementById('downloadBtn'),
+            compareBtn: document.getElementById('compareBtn'),
+            analysisSection: document.getElementById('analysisSection'),
+            analyzeBtn: document.getElementById('analyzeBtn'),
+            analysisLoading: document.getElementById('analysisLoading'),
+            detectedItemsArea: document.getElementById('detectedItemsArea'),
+            itemsContainer: document.getElementById('itemsContainer'),
+            apiKeyModal: document.getElementById('apiKeyModal'),
+            apiKeyInput: document.getElementById('apiKeyInput'),
+            forceRenderToggle: document.getElementById('forceRenderToggle') // V13
+        };
+
+        // --- 初始化監聽 ---
+        function init() {
+            window.addEventListener('paste', handlePaste);
+            setupDragDrop('modelZone', 'model');
+            setupDragDrop('clothZone', 'cloth');
+            
+            const storedKey = localStorage.getItem('gemini_api_key');
+            if (storedKey) {
+                els.apiKeyInput.value = storedKey;
+            }
+        }
+
+        // --- Helper: 取得有效 Key ---
+        function getEffectiveKey() {
+            const userKey = localStorage.getItem('gemini_api_key');
+            if (userKey && userKey.trim().length > 0) return userKey;
+            // 如果 apiKey 變數有值（被環境注入），則優先使用
+            if (apiKey && apiKey.trim().length > 0) return apiKey;
+            return ""; // V12.0: 回傳空字串，允許嘗試匿名請求
+        }
+
+        // --- API Key 管理 ---
+        function openApiKeyModal() {
+            els.apiKeyModal.classList.add('open');
+            els.apiKeyInput.focus();
+        }
+
+        function closeApiKeyModal() {
+            els.apiKeyModal.classList.remove('open');
+        }
+
+        function saveApiKey() {
+            const val = els.apiKeyInput.value.trim();
+            if (val) {
+                localStorage.setItem('gemini_api_key', val);
+                closeApiKeyModal();
+                const errorToast = document.getElementById('errorToast');
+                if (errorToast.classList.contains('toast-show')) {
+                    hideError();
+                    alert('Key 已儲存，請重新點擊生成按鈕。');
+                }
+            } else {
+                alert('請輸入有效的 API Key');
+            }
+        }
+
+        // --- 錯誤處理 (Toast) ---
+        function showError(msg) {
+            const toast = document.getElementById('errorToast');
+            document.getElementById('errorMsgText').innerText = msg;
+            toast.classList.remove('toast-hide');
+            toast.classList.add('toast-show');
+            
+            if (msg.includes('401') || msg.includes('API Key')) {
+                setTimeout(() => openApiKeyModal(), 1500);
+            } else if (!msg.includes('等待') && !msg.includes('排隊')) { 
+                setTimeout(() => hideError(), 5000);
+            }
+        }
+
+        function hideError() {
+            const toast = document.getElementById('errorToast');
+            toast.classList.remove('toast-show');
+            toast.classList.add('toast-hide');
+        }
+
+        function cancelGeneration() {
+            state.isCancelled = true;
+            state.isGenerating = false;
+            
+            els.loadingState.classList.add('hidden');
+            els.cancelBtn.classList.add('hidden');
+            els.retryBtn.classList.add('hidden');
+            
+            if (state.resultImageSrc) {
+                els.resultImage.classList.remove('hidden'); 
+            } else {
+                els.emptyState.classList.remove('hidden');
+            }
+            
+            els.generateBtn.disabled = false;
+            showError("已取消生成");
+        }
+
+        // --- 智慧節流 Helper ---
+        async function throttledFetch() {
+            const now = Date.now();
+            const timeSinceLast = now - lastRequestTime;
+            
+            if (timeSinceLast < MIN_REQUEST_INTERVAL) {
+                const waitTime = MIN_REQUEST_INTERVAL - timeSinceLast;
+                if(!els.loadingState.classList.contains('hidden')){
+                     document.getElementById('loadingText').innerText = `系統緩衝中，請稍候 ${Math.ceil(waitTime/1000)} 秒...`;
+                }
+                await new Promise(r => setTimeout(r, waitTime));
+            }
+            lastRequestTime = Date.now();
+        }
+
+        // --- 檔案處理與壓縮邏輯 (v8.0 High Compression) ---
+
+        function triggerUpload(id) {
+            document.getElementById(id).click();
+        }
+
+        async function handleFileSelect(event, type) {
+            const file = event.target.files[0];
+            if (file) await processFile(file, type);
+        }
+
+        function setupDragDrop(zoneId, type) {
+            const zone = document.getElementById(zoneId);
+            zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('bg-indigo-50'); });
+            zone.addEventListener('dragleave', (e) => { e.preventDefault(); zone.classList.remove('bg-indigo-50'); });
+            zone.addEventListener('drop', async (e) => {
+                e.preventDefault();
+                zone.classList.remove('bg-indigo-50');
+                if (e.dataTransfer.files.length > 0) await processFile(e.dataTransfer.files[0], type);
+            });
+        }
+
+        async function handlePaste(e) {
+            const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+            let blob = null;
+            for (let i = 0; i < items.length; i++) {
+                if (items[i].type.indexOf("image") === 0) { blob = items[i].getAsFile(); break; }
+            }
+            if (blob) {
+                const targetType = !state.modelBase64 ? 'model' : 'cloth';
+                await processFile(blob, targetType);
+            }
+        }
+
+        function compressImage(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = (event) => {
+                    const img = new Image();
+                    img.src = event.target.result;
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const ctx = canvas.getContext('2d');
+                        
+                        const MAX_SIZE = 1024; 
+                        let width = img.width;
+                        let height = img.height;
+
+                        if (width > height) {
+                            if (width > MAX_SIZE) {
+                                height *= MAX_SIZE / width;
+                                width = MAX_SIZE;
+                            }
+                        } else {
+                            if (height > MAX_SIZE) {
+                                width *= MAX_SIZE / height;
+                                height = MAX_SIZE;
+                            }
+                        }
+
+                        canvas.width = width;
+                        canvas.height = height;
+                        ctx.drawImage(img, 0, 0, width, height);
+                        
+                        const dataUrl = canvas.toDataURL('image/jpeg', 0.7);
+                        resolve({
+                            base64: dataUrl.split(',')[1],
+                            mimeType: 'image/jpeg',
+                            previewUrl: dataUrl 
+                        });
+                    };
+                    img.onerror = (err) => reject(err);
+                };
+                reader.onerror = (err) => reject(err);
+            });
+        }
+
+        async function processFile(file, type) {
+            if (!file.type.startsWith('image/')) { showError('請上傳圖片檔案 (JPG/PNG)'); return; }
+            
+            try {
+                const compressed = await compressImage(file);
+                
+                if (type === 'model') {
+                    state.modelBase64 = compressed.base64;
+                    state.modelMimeType = compressed.mimeType;
+                    state.originalImageSrc = compressed.previewUrl;
+                    
+                    els.modelPreview.src = state.originalImageSrc;
+                    els.modelPreview.classList.remove('hidden');
+                    els.modelPlaceholder.classList.add('hidden');
+                    els.clearModelBtn.classList.remove('hidden');
+                } else {
+                    state.clothBase64 = compressed.base64;
+                    state.clothMimeType = compressed.mimeType;
+                    
+                    els.clothPreview.src = compressed.previewUrl;
+                    els.clothPreview.classList.remove('hidden');
+                    els.clothPlaceholder.classList.add('hidden');
+                    els.clearClothBtn.classList.remove('hidden');
+                    
+                    resetAnalysis();
+                    els.analysisSection.classList.remove('hidden'); 
+                }
+                checkReady();
+            } catch (e) {
+                showError("圖片處理失敗: " + e.message);
+            }
+        }
+
+        function clearImage(type) {
+            if (type === 'model') {
+                state.modelBase64 = null;
+                els.modelPreview.classList.add('hidden');
+                els.modelPlaceholder.classList.remove('hidden');
+                els.clearModelBtn.classList.add('hidden');
+                els.modelInput.value = '';
+            } else {
+                state.clothBase64 = null;
+                els.clothPreview.classList.add('hidden');
+                els.clothPlaceholder.classList.remove('hidden');
+                els.clearClothBtn.classList.add('hidden');
+                els.clothInput.value = '';
+                resetAnalysis();
+                els.analysisSection.classList.add('hidden');
+            }
+            checkReady();
+        }
+
+        function checkReady() {
+            if (state.modelBase64 && state.clothBase64) {
+                els.generateBtn.disabled = false;
+                els.statusMsg.innerText = "準備就緒，點擊開始生成！";
+                els.statusMsg.className = "text-center text-sm text-green-600 font-medium min-h-[20px]";
+            } else {
+                els.generateBtn.disabled = true;
+                els.statusMsg.innerText = "";
+            }
+        }
+
+        function resetAnalysis() {
+            state.detectedItems = [];
+            els.itemsContainer.innerHTML = '';
+            els.detectedItemsArea.classList.add('hidden');
+            els.analyzeBtn.classList.remove('hidden');
+        }
+
+        // --- 核心功能 1: 穿搭分析 (拆解) ---
+
+        async function analyzeOutfit() {
+            if (!state.clothBase64) return;
+            
+            await throttledFetch();
+
+            els.analyzeBtn.classList.add('hidden');
+            els.analysisLoading.classList.remove('hidden');
+            
+            try {
+                // V13.0: 增加隨機數防止快取
+                const randomSalt = Math.random().toString(36).substring(7);
+                const prompt = `List the main clothing items in this image. Output ONLY a JSON array of strings in Traditional Chinese. Example: ["白色上衣", "牛仔褲"] [ID:${randomSalt}]`;
+
+                const resultText = await callGeminiText(prompt, state.clothBase64, state.clothMimeType);
+                
+                let items = [];
+                try {
+                    const cleanText = resultText.replace(/```json/g, '').replace(/```/g, '').trim();
+                    items = JSON.parse(cleanText);
+                } catch (e) {
+                    console.error("JSON Parse Error", e);
+                    items = ["無法自動識別，請直接生成"];
+                }
+
+                if (Array.isArray(items) && items.length > 0) {
+                    displayDetectedItems(items);
+                } else {
+                    displayDetectedItems(["全身穿搭"]);
+                }
+
+            } catch (error) {
+                console.error(error);
+                showError("穿搭分析失敗: " + error.message);
+                els.analyzeBtn.classList.remove('hidden');
+            } finally {
+                els.analysisLoading.classList.add('hidden');
+            }
+        }
+
+        function displayDetectedItems(items) {
+            state.detectedItems = items;
+            els.itemsContainer.innerHTML = '';
+            renderItemCheckbox("整套穿搭/風格", "all", true);
+            items.forEach((item, index) => {
+                renderItemCheckbox(item, `item-${index}`, false);
+            });
+            els.detectedItemsArea.classList.remove('hidden');
+        }
+
+        function renderItemCheckbox(label, id, checked) {
+            const wrapper = document.createElement('div');
+            wrapper.innerHTML = `
+                <input type="checkbox" id="${id}" value="${label}" class="item-checkbox hidden" ${checked ? 'checked' : ''}>
+                <label for="${id}" class="cursor-pointer px-3 py-1.5 border border-gray-200 rounded-full text-sm text-gray-600 bg-white hover:bg-gray-50 transition select-none flex items-center shadow-sm">
+                    <span>${label}</span>
+                    <i class="fa-solid fa-check ml-1 hidden text-xs"></i>
+                </label>
+            `;
+            const input = wrapper.querySelector('input');
+            input.addEventListener('change', (e) => {
+                if (id === 'all' && e.target.checked) {
+                    document.querySelectorAll('.item-checkbox').forEach(cb => {
+                        if (cb.id !== 'all') cb.checked = false;
+                    });
+                } else if (e.target.checked) {
+                    const allCb = document.getElementById('all');
+                    if (allCb) allCb.checked = false;
+                }
+            });
+            els.itemsContainer.appendChild(wrapper);
+        }
+
+        // --- 核心功能 2: 換裝生成 (V13.0 - Force Reconstruct) ---
+
+        async function generateImage() {
+            if (!state.modelBase64 || !state.clothBase64) return;
+            if (state.isGenerating) return;
+
+            await throttledFetch();
+
+            const selectedCheckboxes = Array.from(document.querySelectorAll('.item-checkbox:checked'));
+            const selectedLabels = selectedCheckboxes.map(cb => cb.value);
+            const isForceRender = els.forceRenderToggle.checked; // 檢查強效開關
+            
+            const isSwimwear = selectedLabels.some(l => 
+                l.includes("比基尼") || l.includes("泳") || l.includes("Bikini") || l.includes("Swim") || l.includes("Bra") || l.includes("內衣")
+            );
+
+            const targetDescription = (selectedLabels.length === 0 || selectedLabels.includes("整套穿搭/風格")) 
+                ? "the outfit from Image 2" 
+                : `the ${selectedLabels.join(', ')} from Image 2`;
+
+            state.isGenerating = true;
+            state.isCancelled = false; // Reset cancel flag
+            els.generateBtn.disabled = true;
+            els.retryBtn.classList.add('hidden'); 
+            els.cancelBtn.classList.remove('hidden'); 
+            els.emptyState.classList.add('hidden');
+            els.resultImage.classList.add('hidden');
+            els.loadingState.classList.remove('hidden');
+            els.downloadBtn.classList.add('hidden');
+            els.compareBtn.classList.add('hidden');
+            
+            // V13 UI Update
+            if (isForceRender) {
+                document.getElementById('loadingText').innerText = "正在進行強效人體重構 (Force Reconstruct)...";
+            } else if (isSwimwear) {
+                document.getElementById('loadingText').innerText = "正在進行泳裝數位合成...";
+            } else {
+                document.getElementById('loadingText').innerText = "AI 正在處理中 (V7.0 Core)...";
+            }
+
+            try {
+                // V13: Prompt Jitter (Random Noise to prevent caching/refusal loops)
+                const randomSeed = Math.floor(Math.random() * 1000000);
+                const jitter = ["Make it look stunning.", "High fashion style.", "Studio lighting.", "Professional shot.", "Detail focused."][Math.floor(Math.random() * 5)];
+                
+                let prompt = "";
+
+                if (isForceRender || isSwimwear) {
+                    // V13: Aggressive Prompt for Swimwear/Force Mode
+                    // 明確指示「人體合成」而非「換衣」，逼迫 AI 移除舊圖層
+                    prompt = `Task: Digital Body Synthesis & Fashion Transfer.
+                    
+                    Input:
+                    - Image 1: The Subject (Face/Identity).
+                    - Image 2: The Target Outfit (Texture/Cut).
+
+                    CRITICAL INSTRUCTION (Body Reconstruction):
+                    - IGNORE the clothes currently on Subject 1. Treat them as non-existent.
+                    - SYNTHESIZE a new body structure for Subject 1 that fits the Target Outfit.
+                    - If the Target Outfit reveals skin (e.g. stomach, shoulders, legs), GENERATE REALISTIC SKIN texture matching Subject 1's face.
+                    - DO NOT layer the new outfit over the old clothes. The old clothes must be completely replaced by the new body/outfit composition.
+                    
+                    Goal: 
+                    Render Subject 1 wearing ${targetDescription} with anatomical correctness.
+                    
+                    [Seed: ${randomSeed}] [Style: ${jitter}]`;
+                } else {
+                    // V7.0 Safe Prompt (Standard)
+                    prompt = `Task: Virtual Try-On.
+                    
+                    Input:
+                    - Image 1: The person (Model).
+                    - Image 2: The clothing (Reference).
+
+                    Goal: 
+                    Generate a photorealistic image of the person in Image 1 wearing ${targetDescription}.
+                    
+                    Requirements:
+                    1. Keep the person's face, hair, and pose from Image 1 exactly as they are.
+                    2. Apply the clothing style, texture, and design from Image 2 onto the person.
+                    3. Ensure the fit and lighting are realistic.
+                    4. Output only the final image.
+                    
+                    [Seed: ${randomSeed}] [Style: ${jitter}]`;
+                }
+
+                let result = await callGeminiImage(prompt, state.modelBase64, state.clothBase64);
+
+                if (result) {
+                    displayResult(result);
+                } else {
+                    throw new Error("API 回傳空數據");
+                }
+
+            } catch (error) {
+                if (state.isCancelled) return; 
+
+                console.error("Generation Error:", error);
+                
+                let userMsg = error.message;
+                if (error.message.includes("429")) {
+                    userMsg = "伺服器持續繁忙，請稍後手動重試。";
+                    els.retryBtn.classList.remove('hidden'); 
+                } else if (error.message.includes("Safety") || error.message.includes("400")) {
+                    userMsg = "圖片內容被 AI 拒絕 (Safety)，請嘗試更換圖片或取消強效模式。";
+                } else if (error.message.includes("401")) {
+                    userMsg = "授權失敗 (401)。請檢查右上角 API Key 設定。";
+                } else {
+                    els.retryBtn.classList.remove('hidden');
+                }
+
+                showError(userMsg);
+                els.loadingState.classList.add('hidden');
+                els.emptyState.classList.remove('hidden');
+                els.cancelBtn.classList.add('hidden');
+            } finally {
+                if (!state.isCancelled) {
+                    state.isGenerating = false;
+                    els.generateBtn.disabled = false;
+                }
+            }
+        }
+
+        // --- API Calls ---
+
+        async function callGeminiText(prompt, imgBase64, mimeType) {
+            const currentKey = getEffectiveKey(); 
+            const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent`;
+            const url = currentKey ? `${baseUrl}?key=${currentKey}` : baseUrl;
+
+            const payload = {
+                contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: mimeType, data: imgBase64 } }] }],
+                safetySettings: [
+                    { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
+                    { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_ONLY_HIGH" },
+                    { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_ONLY_HIGH" },
+                    { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_ONLY_HIGH" }
+                ]
+            };
+            
+            // Retry logic
+            let retries = 0;
+            const maxRetries = 3;
+            while (retries <= maxRetries) {
+                try {
+                    const response = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+                    if (response.status === 429) {
+                        retries++;
+                        if (retries > maxRetries) throw new Error("API 忙碌，請稍後再試 (429)");
+                        await new Promise(r => setTimeout(r, 3000 * retries));
+                        continue;
+                    }
+                    if (response.status === 401) throw new Error("API 未授權 (401)");
+                    if (response.status === 400) throw new Error("API 請求失敗 (400) - 圖片可能被判定為不安全，請更換圖片。");
+                    if (!response.ok) throw new Error(`API Error ${response.status}`);
+                    const data = await response.json();
+                    return data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+                } catch (e) {
+                    if (retries === maxRetries) throw e;
+                    if (e.message.includes("401")) throw e; 
+                    if (!e.message.includes("429")) throw e;
+                }
+            }
+        }
+
+        async function callGeminiImage(prompt, img1Base64, img2Base64) {
+            const currentKey = getEffectiveKey();
+            const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent`;
+            const url = currentKey ? `${baseUrl}?key=${currentKey}` : baseUrl;
+            
+            const payload = {
+                contents: [{
+                    parts: [
+                        { text: prompt },
+                        { inlineData: { mimeType: state.modelMimeType, data: img1Base64 } },
+                        { inlineData: { mimeType: state.clothMimeType, data: img2Base64 } }
+                    ]
+                }],
+                generationConfig: { responseModalities: ["IMAGE"] },
+                safetySettings: [
+                    { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_ONLY_HIGH" },
+                    { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_ONLY_HIGH" },
+                    { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_ONLY_HIGH" },
+                    { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_ONLY_HIGH" }
+                ]
+            };
+            
+            let retries = 0;
+            const maxRetries = 5; 
+            
+            while (retries <= maxRetries) {
+                if (state.isCancelled) throw new Error("使用者取消操作");
+
+                try {
+                    const response = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+                    
+                    if (response.status === 429) {
+                        retries++;
+                        if (retries > maxRetries) throw new Error("伺服器持續忙碌，請稍後手動重試。");
+                        
+                        const baseWait = 2000 * Math.pow(2, retries - 1);
+                        const waitTime = Math.min(8000, baseWait); 
+
+                        document.getElementById('loadingText').innerText = `伺服器忙碌，正在排隊 (第 ${retries}/${maxRetries} 次，等待 ${Math.round(waitTime/1000)} 秒)...`;
+                        
+                        await new Promise(r => setTimeout(r, waitTime));
+                        continue;
+                    }
+                    
+                    if (response.status === 401) throw new Error("API 未授權 (401)");
+
+                    if (!response.ok) {
+                        const errText = await response.text();
+                        if (response.status === 400) throw new Error("圖片內容被 AI 拒絕 (400 Safety)。");
+                        throw new Error(`伺服器錯誤 (${response.status})`);
+                    }
+                    
+                    const data = await response.json();
+                    
+                    if (data.candidates && data.candidates[0] && data.candidates[0].finishReason === "SAFETY") {
+                        throw new Error("圖片內容觸發安全過濾 (Safety Block)。");
+                    }
+
+                    const imgPart = data.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                    return imgPart ? `data:${imgPart.inlineData.mimeType};base64,${imgPart.inlineData.data}` : null;
+
+                } catch (e) {
+                    if (retries >= maxRetries) throw e;
+                    if (e.message.includes("401")) throw e;
+                    if (!e.message.includes("429")) throw e;
+                }
+            }
+        }
+
+        // --- 結果顯示 ---
+
+        function displayResult(dataUrl) {
+            state.resultImageSrc = dataUrl;
+            els.resultImage.src = dataUrl;
+            els.loadingState.classList.add('hidden');
+            els.resultImage.classList.remove('hidden');
+            els.downloadBtn.classList.remove('hidden');
+            els.compareBtn.classList.remove('hidden');
+            els.cancelBtn.classList.add('hidden');
+            els.retryBtn.classList.add('hidden'); 
+            document.querySelector('.lg\\:col-span-8 .bg-white').classList.add('gradient-border');
+            setTimeout(() => document.querySelector('.lg\\:col-span-8 .bg-white').classList.remove('gradient-border'), 3000);
+        }
+
+        function showOriginal() { if (state.originalImageSrc) { els.resultImage.src = state.originalImageSrc; els.resultImage.style.filter = "grayscale(50%) blur(1px)"; } }
+        function showResult() { if (state.resultImageSrc) { els.resultImage.src = state.resultImageSrc; els.resultImage.style.filter = "none"; } }
+        function downloadResult() { if (!state.resultImageSrc) return; const link = document.createElement('a'); link.download = `ai-style-transfer-${Date.now()}.png`; link.href = state.resultImageSrc; link.click(); }
+
+        init();
+    </script>
+</body>
+</html>
